@@ -10,7 +10,31 @@ import json
 import os
 import subprocess
 
+import clipsai.clip.clipfinder as clipfinder_module
+import clipsai.transcribe.transcriber as transcriber_module
 from clipsai import ClipFinder, Transcriber
+from clipsai.clip.text_embedder import TextEmbedder
+
+MULTILINGUAL_EMBEDDER = "paraphrase-multilingual-mpnet-base-v2"
+
+
+def allow_all_whisperx_languages():
+    """ClipsAI hard-codes 10 languages; WhisperX can align many more (ro included)."""
+    from whisperx.alignment import DEFAULT_ALIGN_MODELS_HF, DEFAULT_ALIGN_MODELS_TORCH
+
+    langs = sorted(set(DEFAULT_ALIGN_MODELS_HF) | set(DEFAULT_ALIGN_MODELS_TORCH))
+    transcriber_module.TranscriberConfigManager.get_valid_languages = lambda self: langs
+
+
+def use_multilingual_embedder():
+    """ClipsAI's topic finder uses an English-only model; swap in a multilingual one."""
+    from sentence_transformers import SentenceTransformer
+
+    class MultilingualEmbedder(TextEmbedder):
+        def __init__(self):
+            self._TextEmbedder__model = SentenceTransformer(MULTILINGUAL_EMBEDDER)
+
+    clipfinder_module.TextEmbedder = MultilingualEmbedder
 
 
 def main():
@@ -25,9 +49,22 @@ def main():
     a = p.parse_args()
 
     os.makedirs(a.out_dir, exist_ok=True)
+    allow_all_whisperx_languages()
 
     transcriber = Transcriber(model_size=a.model, device="cpu", precision="int8")
     transcription = transcriber.transcribe(audio_file_path=a.video, iso6391_lang_code=a.language)
+
+    # Word timings, for burning in subtitles later (see add_subtitles.py).
+    words = [
+        {"word": w["word"], "start": w["start_time"], "end": w["end_time"]}
+        for w in transcription.get_word_info()
+        if w["start_time"] is not None
+    ]
+    with open(os.path.join(a.out_dir, "words.json"), "w") as f:
+        json.dump({"language": transcription.language, "words": words}, f, ensure_ascii=False)
+
+    if transcription.language != "en":
+        use_multilingual_embedder()
 
     clips = ClipFinder(min_clip_duration=a.min, max_clip_duration=a.max).find_clips(
         transcription=transcription

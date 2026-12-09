@@ -22,7 +22,11 @@ background (it takes minutes) and tell the user it is installing.
 
 ## 2. Get the video
 
-- **Uploaded file** (most reliable): use the path of the user's upload.
+- **Uploaded file**: use the path of the user's upload. Chat uploads are limited to ~30 MB.
+- **Google Drive link** (best for big files from a phone): the user shares the file as
+  "Anyone with the link" and sends the link. Download it with
+  `curl -sSfL -o input.mp4 "https://drive.usercontent.google.com/download?id=FILE_ID&export=download&confirm=t"`
+  (FILE_ID is the part after `/d/` in the link). Tested with a 178 MB file.
 - **URL**: `~/clip-venv/bin/yt-dlp -f "bv*[height<=1080]+ba/b" -o "input.%(ext)s" URL`
   YouTube usually blocks downloads from cloud servers (HTTP 403 or "downloaded file is
   empty"). If that happens, say so plainly and ask the user to upload the file instead. Do not
@@ -37,10 +41,18 @@ background (it takes minutes) and tell the user it is installing.
   --model small --min 15 --max 60 [--language ro] [--no-crop]
 ```
 
-- Output: `clips/clip_XX.mp4` (1080×1920, center crop) plus `clips/clips.json` with the
-  start, end, duration and transcript text of each clip.
+- Output: `clips/clip_XX.mp4` (1080×1920, center crop), `clips/clips.json` with the
+  start, end, duration and transcript text of each clip, and `clips/words.json` with the
+  timing of every word (used for subtitles).
+- Run it in the background: a 25-minute Romanian podcast took ~13 minutes on CPU with
+  `--model small`.
 - `--model`: `tiny`/`base` are fast; `small` is the default; `medium` is better for Romanian
-  but slow on CPU. On CPU, `base` transcribes ~100 s of audio in ~20 s.
+  but slow on CPU.
+- Any language WhisperX can align works, Romanian included. The script lifts ClipsAI's old
+  10-language list, and for non-English audio it swaps ClipsAI's English-only topic model
+  for `paraphrase-multilingual-mpnet-base-v2`.
+- ClipsAI returns clips at several levels, so some clips overlap or contain others. Pick the
+  best ones when reviewing; do not present all of them as equal.
 - `--max 60` for Shorts/Reels; `--max 180` for TikTok long clips.
 - ClipsAI splits by **topic change** in the transcript. It works best on talk-heavy content.
   For gameplay or music it finds little; cut manually with ffmpeg at the times the user gives.
@@ -49,9 +61,23 @@ background (it takes minutes) and tell the user it is installing.
 ## 4. Review with the user
 
 Show a short list built from `clips.json`: number, start–end, duration, first ~15 words of
-the text. Ask which clips to keep before doing extra work (subtitles, posting).
+the text. Point out the strongest hooks. Ask which clips to keep before doing extra work
+(subtitles, posting).
 
-## 5. Manual cut (when the user gives times)
+## 5. Subtitles
+
+```bash
+~/clip-venv/bin/python .claude/skills/clipping/scripts/add_subtitles.py input.mp4 clips/ \
+  --clips 3,7,15 [--style tiktok|classic] [--words 3]
+```
+
+- Writes `clips/clip_XX_sub.mp4`. `tiktok` (default): 3 words at a time, bold capitals with
+  outline, the spoken word in yellow. `classic`: one line at the bottom.
+- Automatic transcription makes mistakes, especially in Romanian and with accents. Show the
+  user the text of each chosen clip first; fix words in `clips/words.json` before rendering.
+- About 8 seconds per 30-second clip.
+
+## 6. Manual cut (when the user gives times)
 
 ```bash
 ffmpeg -ss 00:01:20 -to 00:01:50 -i input.mp4 \
