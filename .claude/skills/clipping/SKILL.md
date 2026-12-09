@@ -73,8 +73,13 @@ the text. Point out the strongest hooks. Ask which clips to keep before doing ex
 
 - Writes `clips/clip_XX_sub.mp4`. `tiktok` (default): 3 words at a time, bold capitals with
   outline, the spoken word in yellow. `classic`: one line at the bottom.
-- Automatic transcription makes mistakes, especially in Romanian and with accents. Show the
-  user the text of each chosen clip first; fix words in `clips/words.json` before rendering.
+- Automatic transcription makes mistakes, especially in Romanian and with accents. Let the
+  user correct the text before rendering:
+  `python3 .claude/skills/clipping/scripts/transcript.py export clips/ transcript.txt`
+  gives one sentence per line as `[mm:ss.s] text`. Send it with SendUserFile (a version
+  with only the chosen clips' lines, under `# ...` headings, is easier on a phone). When the
+  user sends it back, run `transcript.py apply clips/ corrected.txt`; it updates
+  `words.json` (backup in `words.orig.json`) and reports lines it could not match.
 - About 8 seconds per 30-second clip.
 
 ## 6. Manual cut (when the user gives times)
