@@ -29,7 +29,8 @@ from scenedetect import ContentDetector, detect
 FPS = 8
 AW = 960  # analysis width
 WINDOW = 2.0  # seconds per speaker decision
-SWITCH_RATIO = 1.3  # a new speaker must be this much more active to take the frame
+SWITCH_RATIO = 2.5  # a new speaker must be this much more active to take the frame
+# (mouth motion is noisy: a hand-held mic or a hand near the face also moves)
 
 
 def probe(path):
@@ -133,6 +134,7 @@ def merge_same_person(tracks):
 
 def plan(frames, grays, shot_list, duration):
     segments = []  # (t0, t1, centre x as a fraction of the width, reason)
+    last_speaker_x = None  # carried across shots: same seat, same person
     for s0, s1 in shot_list:
         idx = [i for i, f in enumerate(frames) if s0 <= f["t"] < s1]
         if not idx:
@@ -167,6 +169,10 @@ def plan(frames, grays, shot_list, duration):
 
         # Several people: choose the speaker per window.
         current = None
+        if last_speaker_x is not None:
+            near = min(range(len(tracks)), key=lambda k: abs(tracks[k]["x"] / AW - last_speaker_x))
+            if abs(tracks[near]["x"] / AW - last_speaker_x) < 0.12:
+                current = near
         t = s0
         while t < s1 - 1e-6:
             w1 = min(t + WINDOW, s1)
@@ -184,6 +190,7 @@ def plan(frames, grays, shot_list, duration):
             segments.append((t, w1, tracks[current]["x"] / AW,
                              f"speaker of {len(tracks)} (activity {[round(a, 2) for a in act]})"))
             t = w1
+        last_speaker_x = tracks[current]["x"] / AW
 
     # Merge neighbours with the same position.
     merged = []
