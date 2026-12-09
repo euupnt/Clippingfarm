@@ -72,7 +72,7 @@ def detect_faces(path):
         faces = []
         if boxes is not None:
             for b, p, m in zip(boxes, probs, marks):
-                if p is not None and p > 0.92:
+                if p is not None and p > 0.985:  # lower scores were cars, chairs, hands
                     faces.append({"box": b.tolist(), "marks": m.tolist()})
         frames.append({"t": i / FPS, "faces": faces})
         grays.append(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY).astype(np.float32))
@@ -107,6 +107,30 @@ def activity(prev, cur, face):
     return max(scores[0] - 0.5 * scores[1], 0.0)
 
 
+def merge_same_person(tracks):
+    """Two face groups that (almost) never appear in the same frame are one person who moved
+    (leaned, turned), not two people: join them."""
+    tracks = list(tracks)
+    merged = True
+    while merged:
+        merged = False
+        for a in tracks:
+            for b in tracks:
+                if a is b:
+                    continue
+                both = len(set(a["hits"]) & set(b["hits"]))
+                if both <= 0.1 * min(len(a["hits"]), len(b["hits"])):
+                    for i, face in b["hits"].items():
+                        a["hits"].setdefault(i, face)
+                    a["x"] = np.mean([(f["box"][0] + f["box"][2]) / 2 for f in a["hits"].values()])
+                    tracks.remove(b)
+                    merged = True
+                    break
+            if merged:
+                break
+    return tracks
+
+
 def plan(frames, grays, shot_list, duration):
     segments = []  # (t0, t1, centre x as a fraction of the width, reason)
     for s0, s1 in shot_list:
@@ -125,7 +149,14 @@ def plan(frames, grays, shot_list, duration):
                         break
                 else:
                     tracks.append({"x": cx, "hits": {i: face}})
+        tracks = merge_same_person(tracks)
         tracks = [t for t in tracks if len(t["hits"]) >= 0.4 * len(idx)]
+        # Drop false faces (chair patterns, hands): much smaller than the biggest face.
+        if tracks:
+            size = {id(t): np.median([f["box"][3] - f["box"][1] for f in t["hits"].values()])
+                    for t in tracks}
+            biggest = max(size.values())
+            tracks = [t for t in tracks if size[id(t)] >= 0.55 * biggest]
 
         if not tracks:
             segments.append((s0, s1, 0.5, "no face"))
