@@ -91,10 +91,16 @@ def main():
             f.write(build_ass(words, c["start"], c["end"], a.words, a.style))
         out = os.path.join(a.clips_dir, f"clip_{i:02d}_sub.mp4")
         ass_filter = "ass=" + ass_path.replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
+        reframed = os.path.join(a.clips_dir, f"clip_{i:02d}_reframe.mp4")
+        if os.path.exists(reframed):
+            # Speaker-framed clip from reframe.py: already 1080x1920 and cut, only add text.
+            cmd = ["-i", reframed, "-vf", ass_filter]
+        else:
+            cmd = ["-ss", str(c["start"]), "-to", str(c["end"]), "-i", a.video,
+                   "-vf", f"{crop},{ass_filter}"]
         subprocess.run(
-            ["ffmpeg", "-v", "error", "-y", "-ss", str(c["start"]), "-to", str(c["end"]),
-             "-i", a.video, "-vf", f"{crop},{ass_filter}", "-c:v", "libx264", "-preset",
-             "veryfast", "-crf", "20", "-c:a", "aac", out],
+            ["ffmpeg", "-v", "error", "-y", *cmd, "-c:v", "libx264", "-preset", "veryfast",
+             "-crf", "20", "-c:a", "aac", "-movflags", "+faststart", out],
             check=True,
         )
         print(out)
