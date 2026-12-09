@@ -62,7 +62,9 @@ def apply(clips_dir, path):
         if key not in by_stamp:
             unmatched.append(line.strip()[:60])
             continue
-        edited[key] = m.group(3).split()
+        # Romanian: cedilla ş/ţ (old keyboards) -> comma-below ș/ț.
+        text = m.group(3).translate(str.maketrans("şţŞŢ", "șțȘȚ"))
+        edited[key] = text.split()
 
     new_words, changed = [], 0
     for g in groups:
